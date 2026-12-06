@@ -1,0 +1,33 @@
+@import "tailwindcss";
+
+:root {
+  --bg-city: #070d1b;
+  --surface-card: #0f172a;
+  --accent-cyan: #22d3ee;
+  --accent-amber: #f59e0b;
+}
+
+body {
+  background-color: var(--bg-city);
+  color: #e2e8f0;
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.city-grid-bg {
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(6, 182, 212, 0.14), transparent 45%),
+    radial-gradient(circle at 80% 10%, rgba(245, 158, 11, 0.10), transparent 40%),
+    linear-gradient(to right, rgba(30, 41, 59, 0.35) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(30, 41, 59, 0.35) 1px, transparent 1px);
+  background-size: auto, auto, 36px 36px, 36px 36px;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+}
