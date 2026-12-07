@@ -7,30 +7,47 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Backpack,
+  Coins,
   Compass,
   Cpu,
+  Globe,
+  Info,
   MapPin,
   MessageSquare,
+  Sparkles,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { PhaserCityCanvas } from '@/components/game/PhaserCityCanvas';
+import { ThreeCityCanvas, type ThreeCityController } from '@/components/game/ThreeCityCanvas';
 import { LoadingState } from '@/components/ui/StatePanel';
-import { CITY_ZONES, type CityNpc } from '@/game/data/cityMapData';
+import { type CityNpc } from '@/game/data/cityMapData';
 import type { DigitalCityScene } from '@/game/scenes/DigitalCityScene';
+import { BIOMES_3D, type Biome3D, type NetworkProp3D, type Npc3D } from '@/game3d/worldData';
 import { soundFx } from '@/game/audio/soundFx';
 import type { Mission, PlayerProgress, UserProfile } from '@/types';
 
 export default function GameWorldPage() {
-  const sceneRef = useRef<DigitalCityScene | null>(null);
+  const phaserSceneRef = useRef<DigitalCityScene | null>(null);
+  const threeCtrlRef = useRef<ThreeCityController | null>(null);
+
+  const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [progress, setProgress] = useState<PlayerProgress | null>(null);
   const [missions, setMissions] = useState<Mission[]>([]);
-  const [zoneLabel, setZoneLabel] = useState('1. Networking Village');
-  const [nearNpc, setNearNpc] = useState<CityNpc | null>(null);
-  const [dialogNpc, setDialogNpc] = useState<CityNpc | null>(null);
+
+  const [activeBiome, setActiveBiome] = useState<Biome3D>(BIOMES_3D[0]);
+  const [nearTarget, setNearTarget] = useState<
+    { kind: 'npc'; item: Npc3D } | { kind: 'prop'; item: NetworkProp3D } | null
+  >(null);
+  const [nearNpc2d, setNearNpc2d] = useState<CityNpc | null>(null);
+
+  const [dialogMissionId, setDialogMissionId] = useState<string | null>(null);
+  const [dialogSpeaker, setDialogSpeaker] = useState<{ name: string; role: string } | null>(null);
+  const [inspectedProp, setInspectedProp] = useState<NetworkProp3D | null>(null);
   const [muted, setMuted] = useState(false);
 
   useEffect(() => {
@@ -46,9 +63,12 @@ export default function GameWorldPage() {
       .finally(() => setLoading(false));
   }, []);
 
-  const handleZoneChanged = useCallback(
+  const handleZoneChanged2d = useCallback(
     (slug: string, name: string, x: number, y: number) => {
-      setZoneLabel(name);
+      const matched = BIOMES_3D.find((b) => b.slug === slug);
+      if (matched) setActiveBiome(matched);
+      else setActiveBiome((prev) => ({ ...prev, slug, name }));
+
       if (user) {
         fetch('/api/profile', {
           method: 'PATCH',
@@ -60,179 +80,271 @@ export default function GameWorldPage() {
     [user]
   );
 
-  const activeMission = dialogNpc
-    ? missions.find((m) => m.id === dialogNpc.missionId) ?? null
+  const handleBiomeChanged3d = useCallback(
+    (biome: Biome3D) => {
+      setActiveBiome(biome);
+      if (user) {
+        fetch('/api/profile', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ position: { area: biome.slug, x: 300, y: 260 } }),
+        }).catch(() => {});
+      }
+    },
+    [user]
+  );
+
+  const openNpcDialog = useCallback((npc: { name: string; role: string; missionId: string }) => {
+    setDialogSpeaker({ name: npc.name, role: npc.role });
+    setDialogMissionId(npc.missionId);
+  }, []);
+
+  const activeMission = dialogMissionId
+    ? missions.find((m) => m.id === dialogMissionId) ?? null
     : null;
 
-  if (loading) return <LoadingState message="Memuat peta Kota Digital 8 Zona..." />;
+  if (loading) return <LoadingState message="Memuat Dunia Petualangan 3D Kota Digital..." />;
+
+  const unlockedAreas = progress?.unlockedAreas ?? ['networking-village', 'computer-laboratory'];
+  const completedMissions = progress?.completedMissions ?? [];
 
   return (
     <div className="space-y-4">
-      {/* Top Game HUD */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/90 px-4 py-3">
-        <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-500/20 text-cyan-300">
-            <MapPin className="h-5 w-5" />
-          </div>
-          <div>
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              Lokasi Saat Ini
-            </div>
-            <div className="text-sm font-extrabold text-white">{zoneLabel}</div>
+      {/* Game Viewport with Zuperverse-style Floating HUD Overlay */}
+      <div className="relative">
+        {viewMode === '3d' ? (
+          <ThreeCityCanvas
+            playerName={user?.fullName.split(' ')[0] ?? 'Detektif'}
+            jacketColor={user?.avatarConfig?.jacketColor ?? '#ffffff'}
+            unlockedAreas={unlockedAreas}
+            completedMissions={completedMissions}
+            onInteractNpc={(npc) => openNpcDialog(npc)}
+            onInspectProp={(prop) => setInspectedProp(prop)}
+            onBiomeChanged={handleBiomeChanged3d}
+            onNearTargetChanged={setNearTarget}
+            controllerRef={threeCtrlRef}
+          />
+        ) : (
+          <PhaserCityCanvas
+            initialX={progress?.posX ?? 220}
+            initialY={progress?.posY ?? 280}
+            jacketColor={user?.avatarConfig?.jacketColor ?? '#06b6d4'}
+            unlockedAreas={unlockedAreas}
+            completedMissions={completedMissions}
+            onInteractNpc={(npc) => openNpcDialog(npc)}
+            onZoneChanged={handleZoneChanged2d}
+            onNearNpcChanged={setNearNpc2d}
+            sceneRef={phaserSceneRef}
+          />
+        )}
+
+        {/* Top-Center Welcome / Mission Banner (matching Zuperverse top dark pill) */}
+        <div className="pointer-events-none absolute inset-x-0 top-3 flex justify-center px-4">
+          <div className="rounded-full bg-slate-950/85 px-4 py-1.5 text-center text-xs font-semibold text-white shadow-lg ring-1 ring-white/15 backdrop-blur-sm">
+            {activeBiome.welcomeBanner}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-slate-300">
-            Gerak: <strong className="text-cyan-300">WASD / Panah</strong> · Interaksi:{' '}
-            <strong className="text-amber-300">E</strong> / Klik NPC
-          </span>
+        {/* Top-Left Zone & View Switcher Pill */}
+        <div className="absolute left-3 top-3 flex flex-col gap-1.5">
+          <div className="flex items-center gap-2 rounded-xl bg-slate-950/85 px-3 py-1.5 text-xs text-white shadow-lg ring-1 ring-white/15 backdrop-blur-sm">
+            <MapPin className="h-3.5 w-3.5 text-amber-400" />
+            <div>
+              <div className="font-bold leading-tight">{activeBiome.name}</div>
+              <div className="text-[10px] text-cyan-300">{activeBiome.subtitle}</div>
+            </div>
+          </div>
+
+          <div className="flex gap-1">
+            <button
+              onClick={() => setViewMode(viewMode === '3d' ? '2d' : '3d')}
+              className="flex items-center gap-1 rounded-lg bg-slate-950/85 px-2.5 py-1 text-[11px] font-bold text-cyan-300 ring-1 ring-cyan-400/40 hover:bg-slate-900"
+            >
+              <Globe className="h-3 w-3" />
+              {viewMode === '3d' ? 'Peta 2D' : 'Mode 3D'}
+            </button>
+            <Link
+              href="/missions"
+              className="flex items-center gap-1 rounded-lg bg-slate-950/85 px-2.5 py-1 text-[11px] font-bold text-amber-300 ring-1 ring-amber-400/40 hover:bg-slate-900"
+            >
+              <Compass className="h-3 w-3" />
+              {completedMissions.length}/{missions.length} Misi
+            </Link>
+          </div>
+        </div>
+
+        {/* Top-Right Coins, XP & Quick Icon Buttons */}
+        <div className="absolute right-3 top-3 flex items-center gap-1.5">
+          <div className="hidden items-center gap-2.5 rounded-xl bg-slate-950/85 px-3 py-1.5 text-xs font-bold shadow-lg ring-1 ring-white/15 sm:flex">
+            <span className="flex items-center gap-1 text-amber-300">
+              <Coins className="h-3.5 w-3.5" /> {progress?.coins ?? 0}
+            </span>
+            <span className="flex items-center gap-1 text-cyan-300">
+              <Sparkles className="h-3.5 w-3.5" /> {progress?.xp ?? 0} XP
+            </span>
+          </div>
+
+          <Link
+            href="/character"
+            title="Avatar & Inventory"
+            className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-950/85 text-amber-300 ring-1 ring-white/15 hover:bg-slate-900"
+          >
+            <Backpack className="h-4 w-4" />
+          </Link>
 
           <button
             onClick={() => {
               soundFx.muted = !muted;
               setMuted(!muted);
             }}
-            className="rounded-lg border border-slate-700 bg-slate-950 p-2 text-slate-300 hover:text-white"
             title={muted ? 'Aktifkan Suara' : 'Matikan Suara'}
+            className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-950/85 text-slate-200 ring-1 ring-white/15 hover:bg-slate-900"
           >
             {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </button>
+        </div>
 
-          <Link
-            href="/missions"
-            className="flex items-center gap-1.5 rounded-lg bg-amber-500/20 px-3 py-1.5 font-bold text-amber-300 hover:bg-amber-500/30"
-          >
-            <Compass className="h-4 w-4" />
-            Papan Misi ({progress?.completedMissions.length ?? 0}/{missions.length})
-          </Link>
+        {/* Interactive Nearby Prompt (Bottom-Center above bar) */}
+        {(nearTarget || nearNpc2d) && (
+          <div className="absolute bottom-14 inset-x-0 flex justify-center px-4">
+            <button
+              onClick={() => {
+                if (viewMode === '3d') threeCtrlRef.current?.triggerInteract();
+                else phaserSceneRef.current?.triggerInteract();
+              }}
+              className="animate-bounce rounded-full bg-amber-400 px-4 py-1.5 text-xs font-black text-slate-950 shadow-xl"
+            >
+              [E] / Klik:{' '}
+              {nearTarget
+                ? nearTarget.kind === 'npc'
+                  ? `Bicara dengan ${nearTarget.item.name}`
+                  : `Periksa ${nearTarget.item.label}`
+                : `Bicara dengan ${nearNpc2d?.name}`}
+            </button>
+          </div>
+        )}
+
+        {/* Bottom-Center Controls Hint Pill */}
+        <div className="pointer-events-none absolute bottom-3 inset-x-0 hidden justify-center px-4 md:flex">
+          <div className="rounded-full bg-slate-950/85 px-4 py-1 text-[11px] text-slate-200 ring-1 ring-white/15">
+            <strong className="text-cyan-300">WASD / Panah</strong>: Gerak ·{' '}
+            <strong className="text-cyan-300">Drag Mouse / Q-R</strong>: Putar Kamera ·{' '}
+            <strong className="text-amber-300">Spasi</strong>: Lompat ·{' '}
+            <strong className="text-emerald-300">E / Klik NPC</strong>: Interaksi
+          </div>
         </div>
       </div>
 
-      {/* Main Phaser Canvas + Minimap Sidebar */}
-      <div className="grid gap-4 lg:grid-cols-4">
-        <div className="relative lg:col-span-3">
-          <PhaserCityCanvas
-            initialX={progress?.posX ?? 220}
-            initialY={progress?.posY ?? 280}
-            jacketColor={user?.avatarConfig?.jacketColor ?? '#06b6d4'}
-            unlockedAreas={progress?.unlockedAreas ?? ['networking-village', 'computer-laboratory']}
-            completedMissions={progress?.completedMissions ?? []}
-            onInteractNpc={(npc) => setDialogNpc(npc)}
-            onZoneChanged={handleZoneChanged}
-            onNearNpcChanged={setNearNpc}
-            sceneRef={sceneRef}
-          />
+      {/* Biome Quick-Travel Bar (Zuperverse-style colorful world pills) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-900/90 p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-bold text-slate-400">Jelajahi Wilayah:</span>
+          {BIOMES_3D.map((b) => {
+            const isActive = activeBiome.slug === b.slug;
+            const isUnlocked = b.level === 1 || unlockedAreas.includes(b.slug);
+            return (
+              <button
+                key={b.slug}
+                onClick={() => {
+                  if (viewMode === '2d') setViewMode('3d');
+                  setTimeout(() => threeCtrlRef.current?.teleportToBiome(b.slug), 50);
+                }}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
+                  isActive
+                    ? 'bg-amber-400 text-slate-950 shadow-md shadow-amber-500/20'
+                    : isUnlocked
+                    ? 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                    : 'border border-slate-700 bg-slate-950 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {b.level}. {b.name} {!isUnlocked && '🔒'}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
-          {/* Touchscreen Controls for Mobile / Chromebook Touch */}
-          <div className="mt-3 flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-900/70 p-3 md:hidden">
-            <div className="grid grid-cols-3 gap-1.5">
-              <div />
-              <button
-                onPointerDown={() => sceneRef.current?.setTouchDirection(0, -1)}
-                onPointerUp={() => sceneRef.current?.setTouchDirection(0, 0)}
-                onPointerLeave={() => sceneRef.current?.setTouchDirection(0, 0)}
-                className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-800 text-white active:bg-cyan-500"
-              >
-                <ArrowUp className="h-4 w-4" />
-              </button>
-              <div />
-              <button
-                onPointerDown={() => sceneRef.current?.setTouchDirection(-1, 0)}
-                onPointerUp={() => sceneRef.current?.setTouchDirection(0, 0)}
-                onPointerLeave={() => sceneRef.current?.setTouchDirection(0, 0)}
-                className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-800 text-white active:bg-cyan-500"
-              >
-                <ArrowLeft className="h-4 w-4" />
-              </button>
-              <button
-                onPointerDown={() => sceneRef.current?.setTouchDirection(0, 1)}
-                onPointerUp={() => sceneRef.current?.setTouchDirection(0, 0)}
-                onPointerLeave={() => sceneRef.current?.setTouchDirection(0, 0)}
-                className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-800 text-white active:bg-cyan-500"
-              >
-                <ArrowDown className="h-4 w-4" />
-              </button>
-              <button
-                onPointerDown={() => sceneRef.current?.setTouchDirection(1, 0)}
-                onPointerUp={() => sceneRef.current?.setTouchDirection(0, 0)}
-                onPointerLeave={() => sceneRef.current?.setTouchDirection(0, 0)}
-                className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-800 text-white active:bg-cyan-500"
-              >
-                <ArrowRight className="h-4 w-4" />
-              </button>
-            </div>
-
-            <button
-              disabled={!nearNpc}
-              onClick={() => sceneRef.current?.triggerInteract()}
-              className="rounded-xl bg-amber-400 px-4 py-3 text-xs font-black text-slate-950 disabled:opacity-40"
-            >
-              [E] Bicara {nearNpc ? `(${nearNpc.name})` : ''}
-            </button>
-          </div>
+      {/* Touchscreen Virtual D-Pad for Mobile / Tablet */}
+      <div className="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-900/80 p-3 md:hidden">
+        <div className="grid grid-cols-3 gap-1.5">
+          <div />
+          <button
+            onPointerDown={() => {
+              threeCtrlRef.current?.setTouchVector(0, -1);
+              phaserSceneRef.current?.setTouchDirection(0, -1);
+            }}
+            onPointerUp={() => {
+              threeCtrlRef.current?.setTouchVector(0, 0);
+              phaserSceneRef.current?.setTouchDirection(0, 0);
+            }}
+            className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-800 text-white active:bg-cyan-500"
+          >
+            <ArrowUp className="h-4 w-4" />
+          </button>
+          <div />
+          <button
+            onPointerDown={() => {
+              threeCtrlRef.current?.setTouchVector(-1, 0);
+              phaserSceneRef.current?.setTouchDirection(-1, 0);
+            }}
+            onPointerUp={() => {
+              threeCtrlRef.current?.setTouchVector(0, 0);
+              phaserSceneRef.current?.setTouchDirection(0, 0);
+            }}
+            className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-800 text-white active:bg-cyan-500"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+          <button
+            onPointerDown={() => {
+              threeCtrlRef.current?.setTouchVector(0, 1);
+              phaserSceneRef.current?.setTouchDirection(0, 1);
+            }}
+            onPointerUp={() => {
+              threeCtrlRef.current?.setTouchVector(0, 0);
+              phaserSceneRef.current?.setTouchDirection(0, 0);
+            }}
+            className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-800 text-white active:bg-cyan-500"
+          >
+            <ArrowDown className="h-4 w-4" />
+          </button>
+          <button
+            onPointerDown={() => {
+              threeCtrlRef.current?.setTouchVector(1, 0);
+              phaserSceneRef.current?.setTouchDirection(1, 0);
+            }}
+            onPointerUp={() => {
+              threeCtrlRef.current?.setTouchVector(0, 0);
+              phaserSceneRef.current?.setTouchDirection(0, 0);
+            }}
+            className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-800 text-white active:bg-cyan-500"
+          >
+            <ArrowRight className="h-4 w-4" />
+          </button>
         </div>
 
-        {/* City Zone Map & Active Mission Tracker */}
-        <aside className="space-y-4">
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/85 p-4">
-            <h2 className="mb-3 text-xs font-black uppercase tracking-wider text-cyan-300">
-              Peta 8 Wilayah Kota Digital
-            </h2>
-            <div className="space-y-1.5">
-              {CITY_ZONES.map((z) => {
-                const unlocked = (progress?.unlockedAreas ?? ['networking-village', 'computer-laboratory']).includes(
-                  z.slug
-                );
-                return (
-                  <div
-                    key={z.slug}
-                    className={`flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs ${
-                      unlocked ? 'bg-slate-950 text-slate-200' : 'bg-slate-950/40 text-slate-500'
-                    }`}
-                  >
-                    <span>{z.name}</span>
-                    <span
-                      className={`text-[10px] font-bold ${
-                        unlocked ? 'text-emerald-400' : 'text-slate-500'
-                      }`}
-                    >
-                      {unlocked ? 'TERBUKA' : `Lv.${z.levelRequired}`}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/85 p-4">
-            <h2 className="mb-2 text-xs font-black uppercase tracking-wider text-amber-300">
-              Target Investigasi Aktif
-            </h2>
-            {nearNpc ? (
-              <div className="space-y-2 text-xs">
-                <p className="text-emerald-300">
-                  Dekat dengan <strong>{nearNpc.name}</strong> ({nearNpc.role})
-                </p>
-                <button
-                  onClick={() => setDialogNpc(nearNpc)}
-                  className="w-full rounded-xl bg-amber-400 py-2 font-bold text-slate-950"
-                >
-                  Buka Dialog Misi (E)
-                </button>
-              </div>
-            ) : (
-              <p className="text-xs text-slate-400">
-                Arahkan karakter mendekati NPC bertanda seru kuning (!) atau klik langsung NPC di
-                peta untuk menerima laporan gangguan jaringan.
-              </p>
-            )}
-          </div>
-        </aside>
+        <div className="flex flex-col gap-2">
+          <button
+            onClick={() => threeCtrlRef.current?.triggerJump()}
+            className="rounded-xl bg-cyan-500 px-4 py-2 text-xs font-black text-slate-950"
+          >
+            Lompat
+          </button>
+          <button
+            disabled={!nearTarget && !nearNpc2d}
+            onClick={() => {
+              threeCtrlRef.current?.triggerInteract();
+              phaserSceneRef.current?.triggerInteract();
+            }}
+            className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-slate-950 disabled:opacity-40"
+          >
+            [E] Interaksi
+          </button>
+        </div>
       </div>
 
       {/* NPC Dialog & Mission Investigation Modal */}
-      {dialogNpc && (
+      {dialogSpeaker && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
           <div className="w-full max-w-2xl rounded-3xl border border-cyan-500/40 bg-slate-900 p-6 shadow-2xl">
             <div className="mb-4 flex items-start justify-between">
@@ -241,12 +353,15 @@ export default function GameWorldPage() {
                   <MessageSquare className="h-6 w-6" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-extrabold text-white">{dialogNpc.name}</h3>
-                  <p className="text-xs text-cyan-300">{dialogNpc.role}</p>
+                  <h3 className="text-lg font-extrabold text-white">{dialogSpeaker.name}</h3>
+                  <p className="text-xs text-cyan-300">{dialogSpeaker.role}</p>
                 </div>
               </div>
               <button
-                onClick={() => setDialogNpc(null)}
+                onClick={() => {
+                  setDialogSpeaker(null);
+                  setDialogMissionId(null);
+                }}
                 className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
               >
                 <X className="h-5 w-5" />
@@ -287,7 +402,10 @@ export default function GameWorldPage() {
 
                 <div className="flex flex-wrap justify-end gap-3 pt-2">
                   <button
-                    onClick={() => setDialogNpc(null)}
+                    onClick={() => {
+                      setDialogSpeaker(null);
+                      setDialogMissionId(null);
+                    }}
                     className="rounded-xl border border-slate-700 px-4 py-2 text-xs font-bold text-slate-300"
                   >
                     Tutup
@@ -302,10 +420,37 @@ export default function GameWorldPage() {
                 </div>
               </div>
             ) : (
-              <p className="text-sm text-slate-300">
-                Belum ada laporan gangguan aktif di area ini.
-              </p>
+              <p className="text-sm text-slate-300">Belum ada laporan gangguan aktif.</p>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* 3D Network Prop Inspection Modal */}
+      {inspectedProp && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-3xl border border-amber-500/40 bg-slate-900 p-5 space-y-3 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-amber-300 font-extrabold text-sm">
+                <Info className="h-5 w-5" />
+                {inspectedProp.label}
+              </div>
+              <button
+                onClick={() => setInspectedProp(null)}
+                className="rounded-lg p-1 text-slate-400 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="text-xs leading-relaxed text-slate-200">{inspectedProp.tip}</p>
+            <div className="flex justify-end">
+              <button
+                onClick={() => setInspectedProp(null)}
+                className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-slate-950"
+              >
+                Mengerti
+              </button>
+            </div>
           </div>
         </div>
       )}

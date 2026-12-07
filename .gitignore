@@ -3,5 +3,6 @@ node_modules/
 /data/
 .env
 .env*.local
+password
 *.tsbuildinfo
 next-env.d.ts

@@ -73,8 +73,8 @@ export default function LandingPage() {
 
           <p className="text-base leading-relaxed text-slate-300 md:text-lg">
             Internet sekolah mati, subnet kacau, server DNS tidak merespons, dan firewall terbuka.
-            Jelajahi 8 zona Kota Digital dengan Phaser 3, selesaikan simulasi konfigurasi nyata,
-            dan pantau penguasaan 14 kompetensi TJKT secara akurat.
+            Jelajahi 5 bioma 3D Low-Poly Kota Digital bergaya petualangan third-person, temui NPC
+            pemberi misi, selesaikan simulasi konfigurasi nyata, dan pantau 14 kompetensi TJKT.
           </p>
 
           <div className="flex flex-wrap gap-3 pt-2">
