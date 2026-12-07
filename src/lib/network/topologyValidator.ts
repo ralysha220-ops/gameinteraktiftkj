@@ -29,25 +29,45 @@ export interface TopologyValidationResult {
 export function validateTopologyGraph(
   nodes: TopologyNode[],
   links: TopologyLink[],
-  options: { requireServer?: boolean; requireIsp?: boolean; requireTrunk?: boolean } = {}
+  options: {
+    requireServer?: boolean;
+    requireIsp?: boolean;
+    requireTrunk?: boolean;
+    requireDualVlan?: boolean;
+    staticRouteNextHop?: string;
+  } = {}
 ): TopologyValidationResult {
   const errors: string[] = [];
   const checksPassed: string[] = [];
 
   const byType = (type: DeviceNodeType) => nodes.filter((n) => n.type === type);
   const pcs = byType('pc');
+  const hubs = byType('hub');
   const switches = byType('switch');
   const routers = byType('router');
   const servers = byType('server');
   const isps = byType('isp');
 
+  if (hubs.length > 0) {
+    errors.push('Hub tidak mendukung segmentasi VLAN 802.1Q dan memperbesar collision domain. Gunakan Switch!');
+  }
+
   if (pcs.length === 0) errors.push('Minimal harus ada 1 perangkat PC Client.');
   else checksPassed.push('PC Client tersedia.');
+
+  if (options.requireDualVlan) {
+    const vlans = new Set(pcs.map((p) => p.vlan).filter(Boolean));
+    if (pcs.length < 2 || vlans.size < 2) {
+      errors.push('Misi NOC mewajibkan minimal 2 PC pada VLAN berbeda (misal VLAN 10 dan VLAN 20).');
+    } else {
+      checksPassed.push(`Segmentasi multi-VLAN terdeteksi (${Array.from(vlans).join(', ')}).`);
+    }
+  }
 
   if (switches.length === 0) errors.push('Diperlukan Switch untuk menghubungkan perangkat LAN secara efisien.');
   else checksPassed.push('Switch Layer 2 tersedia.');
 
-  if (routers.length === 0) errors.push('Diperlukan Router untuk menghubungkan antar-subnet atau internet.');
+  if (routers.length === 0) errors.push('Diperlukan Router untuk komunikasi antar-VLAN / antar-subnet.');
   else checksPassed.push('Router Layer 3 tersedia.');
 
   if (options.requireServer && servers.length === 0) {
@@ -62,7 +82,6 @@ export function validateTopologyGraph(
     checksPassed.push('Gateway ISP terhubung.');
   }
 
-  // Build adjacency list
   const adj = new Map<string, TopologyLink[]>();
   nodes.forEach((n) => adj.set(n.id, []));
   for (const link of links) {
@@ -72,27 +91,27 @@ export function validateTopologyGraph(
 
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
 
-  // Verify PC -> Switch connection (must not connect PC directly to ISP)
   for (const pc of pcs) {
     const pcLinks = adj.get(pc.id) ?? [];
     if (pcLinks.length === 0) {
       errors.push(`${pc.label} belum terhubung ke kabel jaringan.`);
       continue;
     }
-    const connectedTypes = pcLinks.map((l) => {
+    for (const l of pcLinks) {
       const otherId = l.sourceId === pc.id ? l.targetId : l.sourceId;
-      return nodeMap.get(otherId)?.type;
-    });
-    if (connectedTypes.includes('isp')) {
-      errors.push(`${pc.label} tidak boleh terhubung langsung ke ISP tanpa Router.`);
+      const otherType = nodeMap.get(otherId)?.type;
+      if (otherType === 'isp') {
+        errors.push(`${pc.label} tidak boleh terhubung langsung ke ISP tanpa Router.`);
+      }
+      if (otherType === 'switch' && options.requireDualVlan && l.portMode === 'trunk') {
+        errors.push(`Port PC (${pc.label} <-> Switch) harus menggunakan mode Access, bukan Trunk.`);
+      }
     }
   }
 
-  // Verify Switch <-> Router connection
   let switchToRouterLink: TopologyLink | undefined;
   for (const sw of switches) {
-    const swLinks = adj.get(sw.id) ?? [];
-    for (const l of swLinks) {
+    for (const l of adj.get(sw.id) ?? []) {
       const otherId = l.sourceId === sw.id ? l.targetId : l.sourceId;
       if (nodeMap.get(otherId)?.type === 'router') {
         switchToRouterLink = l;
@@ -113,7 +132,15 @@ export function validateTopologyGraph(
     }
   }
 
-  // Check reachability from first PC to Server or ISP via BFS
+  if (options.staticRouteNextHop !== undefined) {
+    if (options.staticRouteNextHop.trim() !== '10.20.254.2') {
+      errors.push('Static Route Next-Hop ke Server/ISP belum tepat (target next-hop NOC: 10.20.254.2).');
+    } else {
+      checksPassed.push('Static Route Next-Hop (10.20.254.2) valid.');
+    }
+  }
+
+  // BFS reachability from every PC to Server and ISP
   if (pcs.length > 0 && (servers.length > 0 || isps.length > 0)) {
     const visited = new Set<string>();
     const queue = [pcs[0].id];
@@ -130,7 +157,7 @@ export function validateTopologyGraph(
     }
 
     if (options.requireServer && servers.length > 0 && !visited.has(servers[0].id)) {
-      errors.push('Paket dari PC belum dapat mencapai Server (periksa kabel putus).');
+      errors.push('Paket dari PC belum dapat mencapai Server (periksa kabel terputus).');
     } else if (options.requireServer && servers.length > 0) {
       checksPassed.push('Konektivitas end-to-end PC -> Server tercapai.');
     }

@@ -8,6 +8,7 @@ import {
 } from '@/lib/network/ipv4';
 import { executeSimulatedCli } from '@/lib/network/cliSimulator';
 import { validateTopologyGraph } from '@/lib/network/topologyValidator';
+import { evaluateFirewallAcl, type FirewallRule } from '@/lib/network/firewallValidator';
 
 describe('IPv4 & Subnetting Engine', () => {
   it('computes /26 subnet details accurately', () => {
@@ -63,39 +64,70 @@ describe('IPv4 & Subnetting Engine', () => {
   });
 });
 
-describe('Sandboxed CLI Simulator', () => {
-  it('simulates ipconfig, ping IP, and DNS failure on nslookup', () => {
+describe('Sandboxed Multi-Incident CLI Simulator', () => {
+  it('simulates ipconfig, pc-02 APIPA, traceroute routing loop, and DNS failure', () => {
     const ipcfg = executeSimulatedCli('ipconfig');
     expect(ipcfg.success).toBe(true);
     expect(ipcfg.output.join('\n')).toContain('10.20.1.45');
 
-    const pingOk = executeSimulatedCli('ping 10.20.1.10');
-    expect(pingOk.success).toBe(true);
+    const pc2 = executeSimulatedCli('ipconfig --pc2');
+    expect(pc2.output.join('\n')).toContain('169.254.88.14');
+
+    const traceLoop = executeSimulatedCli('traceroute 10.20.2.20');
+    expect(traceLoop.success).toBe(false);
+    expect(traceLoop.output.join('\n')).toContain('TTL');
 
     const dnsFail = executeSimulatedCli('nslookup portal.digitalcity.sch.id');
     expect(dnsFail.success).toBe(false);
-    expect(dnsFail.output.join('\n')).toContain('10.20.1.53');
 
     const unknown = executeSimulatedCli('rm -rf /');
     expect(unknown.success).toBe(false);
   });
 });
 
-describe('Topology Builder Validator', () => {
-  it('validates PC -> Switch -(trunk)-> Router -> Server path', () => {
+describe('Dual-VLAN Topology & Firewall ACL Evaluators', () => {
+  it('validates Dual-VLAN PCs -> Switch -(trunk)-> Router -> Server & ISP + Static Route', () => {
     const nodes = [
-      { id: 'pc1', type: 'pc' as const, label: 'PC1', x: 0, y: 0 },
+      { id: 'pc10', type: 'pc' as const, label: 'PC Siswa', x: 0, y: 0, vlan: 10 },
+      { id: 'pc20', type: 'pc' as const, label: 'PC Guru', x: 0, y: 80, vlan: 20 },
       { id: 'sw1', type: 'switch' as const, label: 'SW1', x: 100, y: 0 },
       { id: 'r1', type: 'router' as const, label: 'R1', x: 200, y: 0 },
       { id: 'srv1', type: 'server' as const, label: 'SRV1', x: 300, y: 0 },
+      { id: 'isp1', type: 'isp' as const, label: 'ISP1', x: 300, y: 80 },
     ];
     const links = [
-      { id: 'l1', sourceId: 'pc1', targetId: 'sw1', cable: 'utp' as const, portMode: 'access' as const },
-      { id: 'l2', sourceId: 'sw1', targetId: 'r1', cable: 'utp' as const, portMode: 'trunk' as const },
-      { id: 'l3', sourceId: 'r1', targetId: 'srv1', cable: 'utp' as const, portMode: 'access' as const },
+      { id: 'l1', sourceId: 'pc10', targetId: 'sw1', cable: 'utp' as const, portMode: 'access' as const },
+      { id: 'l2', sourceId: 'pc20', targetId: 'sw1', cable: 'utp' as const, portMode: 'access' as const },
+      { id: 'l3', sourceId: 'sw1', targetId: 'r1', cable: 'utp' as const, portMode: 'trunk' as const },
+      { id: 'l4', sourceId: 'r1', targetId: 'srv1', cable: 'utp' as const, portMode: 'access' as const },
+      { id: 'l5', sourceId: 'r1', targetId: 'isp1', cable: 'utp' as const, portMode: 'access' as const },
     ];
-    const res = validateTopologyGraph(nodes, links, { requireServer: true, requireTrunk: true });
+    const res = validateTopologyGraph(nodes, links, {
+      requireServer: true,
+      requireIsp: true,
+      requireTrunk: true,
+      requireDualVlan: true,
+      staticRouteNextHop: '10.20.254.2',
+    });
     expect(res.isValid).toBe(true);
     expect(res.scorePercent).toBe(100);
+  });
+
+  it('evaluates First-Match Firewall ACL ordering accurately', () => {
+    const secureRules: FirewallRule[] = [
+      { id: '1', action: 'DENY', protocol: 'ANY', port: 'ANY', sourceCidr: '203.0.113.77/32', description: 'Block attacker', enabled: true },
+      { id: '2', action: 'ALLOW', protocol: 'TCP', port: 22, sourceCidr: '10.20.99.0/24', description: 'SSH NOC only', enabled: true },
+      { id: '3', action: 'ALLOW', protocol: 'TCP', port: 443, sourceCidr: '10.20.0.0/16', description: 'HTTPS students', enabled: true },
+    ];
+    const evalOk = evaluateFirewallAcl(secureRules);
+    expect(evalOk.isValid).toBe(true);
+    expect(evalOk.scorePercent).toBe(100);
+
+    const brokenRules: FirewallRule[] = [
+      { id: 'bad', action: 'ALLOW', protocol: 'ANY', port: 'ANY', sourceCidr: '0.0.0.0/0', description: 'Allow all', enabled: true },
+      ...secureRules,
+    ];
+    const evalFail = evaluateFirewallAcl(brokenRules);
+    expect(evalFail.isValid).toBe(false);
   });
 });

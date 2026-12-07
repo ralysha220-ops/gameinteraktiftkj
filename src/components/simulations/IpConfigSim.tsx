@@ -10,31 +10,39 @@ interface IpConfigSimProps {
 }
 
 export function IpConfigSim({ onSubmit, submitting }: IpConfigSimProps) {
-  const [ipAddress, setIpAddress] = useState('192.168.10.66');
-  const [subnetMask, setSubnetMask] = useState('255.255.255.192');
-  const [defaultGateway, setDefaultGateway] = useState('192.168.10.65');
-  const [dnsServer, setDnsServer] = useState('192.168.10.10');
-  const [calcCidr, setCalcCidr] = useState(26);
+  // Pre-filled with BROKEN configuration that students must diagnose & fix!
+  const [ipAddress, setIpAddress] = useState('192.168.10.64');
+  const [subnetMask, setSubnetMask] = useState('255.255.255.0');
+  const [defaultGateway, setDefaultGateway] = useState('192.168.10.1');
+  const [dnsServer, setDnsServer] = useState('0.0.0.0');
 
-  const preview = calculateSubnet(ipAddress, calcCidr);
+  // VLSM Division Task
+  const [vlsmLabA, setVlsmLabA] = useState('');
+  const [vlsmGuru, setVlsmGuru] = useState('');
+  const [vlsmServer, setVlsmServer] = useState('');
+
+  // Quick helper calculator (user manually picks IP & prefix to test)
+  const [calcIp, setCalcIp] = useState('192.168.10.64');
+  const [calcCidr, setCalcCidr] = useState(24);
+  const preview = calculateSubnet(calcIp, calcCidr);
 
   return (
     <div className="grid gap-5 lg:grid-cols-2">
       <div className="space-y-4">
         <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-3 text-xs text-emerald-200">
-          <strong>Misi Subnetting Balai Kota:</strong> Konfigurasikan PC Admin pada blok{' '}
-          <code className="font-mono text-amber-300">192.168.10.64/26</code>. Gateway berada di{' '}
-          <code className="font-mono">192.168.10.65</code> dan DNS lokal di{' '}
+          <strong>Misi 2A — Perbaiki Konfigurasi PC Admin:</strong> Konfigurasi saat ini rusak!
+          Alokasi subnet ruang ini adalah{' '}
+          <code className="font-mono text-amber-300">192.168.10.64/26</code>. Gateway memakai{' '}
+          <strong>IP host pertama valid</strong> pada subnet tersebut, dan DNS Server kota berada di{' '}
           <code className="font-mono">192.168.10.10</code>.
         </div>
 
-        <div className="space-y-3">
+        <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-300">IPv4 Address</label>
+            <label className="mb-1 block text-xs font-semibold text-slate-300">IPv4 Address Host</label>
             <input
               value={ipAddress}
               onChange={(e) => setIpAddress(e.target.value)}
-              placeholder="Contoh: 192.168.10.70"
               className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white outline-none focus:border-cyan-400"
             />
           </div>
@@ -43,7 +51,6 @@ export function IpConfigSim({ onSubmit, submitting }: IpConfigSimProps) {
             <input
               value={subnetMask}
               onChange={(e) => setSubnetMask(e.target.value)}
-              placeholder="Contoh: 255.255.255.192"
               className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white outline-none focus:border-cyan-400"
             />
           </div>
@@ -65,32 +72,98 @@ export function IpConfigSim({ onSubmit, submitting }: IpConfigSimProps) {
           </div>
         </div>
 
+        {/* Misi 2B: VLSM Room Division */}
+        <div className="rounded-2xl border border-amber-500/30 bg-amber-950/15 p-4 space-y-2.5 text-xs">
+          <div className="font-bold text-amber-300">
+            Misi 2B — Pembagian VLSM 3 Ruangan (Prefix Paling Hemat IP):
+          </div>
+          <div className="grid gap-2 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-[11px] text-slate-300">Lab A (50 host)</label>
+              <select
+                value={vlsmLabA}
+                onChange={(e) => setVlsmLabA(e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 font-mono text-white"
+              >
+                <option value="">-- CIDR --</option>
+                <option value="/25">/25</option>
+                <option value="/26">/26</option>
+                <option value="/27">/27</option>
+                <option value="/28">/28</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] text-slate-300">Ruang Guru (25 host)</label>
+              <select
+                value={vlsmGuru}
+                onChange={(e) => setVlsmGuru(e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 font-mono text-white"
+              >
+                <option value="">-- CIDR --</option>
+                <option value="/25">/25</option>
+                <option value="/26">/26</option>
+                <option value="/27">/27</option>
+                <option value="/28">/28</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] text-slate-300">Ruang Server (10 host)</label>
+              <select
+                value={vlsmServer}
+                onChange={(e) => setVlsmServer(e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 font-mono text-white"
+              >
+                <option value="">-- CIDR --</option>
+                <option value="/26">/26</option>
+                <option value="/27">/27</option>
+                <option value="/28">/28</option>
+                <option value="/29">/29</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
         <button
-          disabled={submitting}
-          onClick={() => onSubmit({ ipAddress, subnetMask, defaultGateway, dnsServer })}
-          className="rounded-xl bg-emerald-400 px-5 py-2.5 text-xs font-black text-slate-950 hover:bg-emerald-300 disabled:opacity-50"
+          disabled={submitting || !vlsmLabA || !vlsmGuru || !vlsmServer}
+          onClick={() =>
+            onSubmit({
+              ipAddress,
+              subnetMask,
+              defaultGateway,
+              dnsServer,
+              vlsm: { labA: vlsmLabA, guru: vlsmGuru, server: vlsmServer },
+            })
+          }
+          className="rounded-xl bg-emerald-400 px-5 py-2.5 text-xs font-black text-slate-950 hover:bg-emerald-300 disabled:opacity-40"
         >
-          {submitting ? 'Memvalidasi IPv4...' : 'Terapkan Konfigurasi IP'}
+          {submitting ? 'Memvalidasi IPv4 & VLSM...' : 'Terapkan Konfigurasi & VLSM'}
         </button>
       </div>
 
-      {/* Interactive Subnetting Lab Assistant */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-950/85 p-4 space-y-3">
-        <div className="flex items-center justify-between">
+      {/* Sandbox Subnet Calculator */}
+      <div className="space-y-3 rounded-2xl border border-slate-800 bg-slate-950/85 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-300">
-            <Calculator className="h-4 w-4" /> Alat Bantu Analisis Subnet
+            <Calculator className="h-4 w-4" /> Kalkulator Simulasi Subnet
           </h3>
-          <select
-            value={calcCidr}
-            onChange={(e) => setCalcCidr(Number(e.target.value))}
-            className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-xs text-cyan-300"
-          >
-            {[24, 25, 26, 27, 28, 29, 30].map((c) => (
-              <option key={c} value={c}>
-                /{c}
-              </option>
-            ))}
-          </select>
+          <div className="flex gap-1.5">
+            <input
+              value={calcIp}
+              onChange={(e) => setCalcIp(e.target.value)}
+              className="w-32 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-xs text-white"
+            />
+            <select
+              value={calcCidr}
+              onChange={(e) => setCalcCidr(Number(e.target.value))}
+              className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-xs text-cyan-300"
+            >
+              {[24, 25, 26, 27, 28, 29, 30].map((c) => (
+                <option key={c} value={c}>
+                  /{c}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         {preview ? (
@@ -119,7 +192,7 @@ export function IpConfigSim({ onSubmit, submitting }: IpConfigSimProps) {
             </div>
           </div>
         ) : (
-          <p className="text-xs text-slate-400">Masukkan IPv4 valid di kiri untuk melihat analisis.</p>
+          <p className="text-xs text-slate-400">Masukkan IPv4 valid untuk melihat analisis.</p>
         )}
       </div>
     </div>

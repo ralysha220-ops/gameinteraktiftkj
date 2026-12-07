@@ -5,17 +5,32 @@ export interface CliExecutionResult {
   detectedCommandType: string;
 }
 
-const VIRTUAL_HOST = {
-  hostname: 'pc-detective-01',
-  ip: '10.20.1.45',
-  mask: '255.255.255.0',
-  cidr: 24,
-  gateway: '10.20.1.1',
-  dns: '10.20.1.53',
-  mac: '00:1A:2B:3C:4D:5E',
+const VIRTUAL_HOSTS: Record<
+  string,
+  { ip: string; mask: string; cidr: number; gateway: string; dns: string; mac: string }
+> = {
+  'pc-01': {
+    ip: '10.20.1.45',
+    mask: '255.255.255.0',
+    cidr: 24,
+    gateway: '10.20.1.1',
+    dns: '10.20.1.53',
+    mac: '00:1A:2B:3C:4D:5E',
+  },
+  'pc-02': {
+    ip: '169.254.88.14',
+    mask: '255.255.0.0',
+    cidr: 16,
+    gateway: '0.0.0.0',
+    dns: '0.0.0.0',
+    mac: '00:1A:2B:3C:4D:9F',
+  },
 };
 
-const KNOWN_HOSTS: Record<string, { ip: string; hops: string[]; latencyMs: number; reachable: boolean }> = {
+const KNOWN_TARGETS: Record<
+  string,
+  { ip: string; hops: string[]; latencyMs: number; reachable: boolean; note?: string }
+> = {
   '127.0.0.1': { ip: '127.0.0.1', hops: ['127.0.0.1'], latencyMs: 1, reachable: true },
   '10.20.1.1': { ip: '10.20.1.1', hops: ['10.20.1.1'], latencyMs: 2, reachable: true },
   '10.20.1.10': {
@@ -27,8 +42,15 @@ const KNOWN_HOSTS: Record<string, { ip: string; hops: string[]; latencyMs: numbe
   '10.20.1.53': {
     ip: '10.20.1.53',
     hops: ['10.20.1.1', '10.20.1.53'],
-    latencyMs: 12,
-    reachable: false, // DNS service down in Mission 3!
+    latencyMs: 9,
+    reachable: true, // host OS is up, but UDP/53 DNS daemon is stopped!
+  },
+  '10.20.2.20': {
+    ip: '10.20.2.20',
+    hops: ['10.20.1.1', '10.20.1.254', '10.20.1.1', '10.20.1.254 (TTL Expired in Transit)'],
+    latencyMs: 0,
+    reachable: false,
+    note: 'TTL expired in transit (routing loop between 10.20.1.1 and 10.20.1.254).',
   },
   '8.8.8.8': {
     ip: '8.8.8.8',
@@ -40,17 +62,17 @@ const KNOWN_HOSTS: Record<string, { ip: string; hops: string[]; latencyMs: numbe
     ip: '10.20.1.10',
     hops: ['10.20.1.1', '10.20.1.10'],
     latencyMs: 4,
-    reachable: false, // fails via hostname because DNS 10.20.1.53 is down!
+    reachable: false,
   },
 };
 
-export function executeSimulatedCli(rawCommand: string): CliExecutionResult {
+export function executeSimulatedCli(rawCommand: string, hostId = 'pc-01'): CliExecutionResult {
   const trimmed = rawCommand.trim();
   if (!trimmed) {
     return { command: rawCommand, output: [], success: true, detectedCommandType: 'empty' };
   }
 
-  // Strictly parse from a safe allowlist — NEVER execute OS shell commands.
+  const host = VIRTUAL_HOSTS[hostId] ?? VIRTUAL_HOSTS['pc-01'];
   const tokens = trimmed.split(/\s+/);
   const cmd = tokens[0].toLowerCase();
   const arg1 = tokens[1] ?? '';
@@ -62,45 +84,48 @@ export function executeSimulatedCli(rawCommand: string): CliExecutionResult {
       success: true,
       detectedCommandType: 'help',
       output: [
-        'Perintah Terminal Network Detective yang tersedia:',
-        '  ipconfig / ifconfig / ip addr  -> Lihat konfigurasi IP interface',
-        '  ping <ip|domain>               -> Uji konektivitas ICMP',
-        '  traceroute <ip|domain>         -> Lacak hop router (atau tracert)',
-        '  nslookup <domain>              -> Uji resolusi nama DNS',
-        '  netstat                        -> Lihat port & koneksi aktif',
-        '  clear                          -> Bersihkan layar terminal',
+        'Perintah Terminal Network Detective:',
+        '  ipconfig / ifconfig / ip addr     -> Cek IP interface (tambah --pc2 untuk cek PC-02)',
+        '  ping <ip|domain>                  -> Uji konektivitas ICMP',
+        '  traceroute <ip|domain> / tracert  -> Lacak hop router & deteksi routing loop',
+        '  nslookup <domain> [dns_ip]        -> Uji resolusi nama DNS (default / server alternatif)',
+        '  netstat                           -> Periksa status port listening & koneksi aktif',
+        '  clear                             -> Bersihkan layar terminal',
       ],
     };
   }
 
   if (cmd === 'ipconfig') {
+    const activeHost = arg1 === '--pc2' ? VIRTUAL_HOSTS['pc-02'] : host;
+    const label = arg1 === '--pc2' ? 'PC-02 (Lab B)' : 'PC-01 (Detektif)';
     return {
       command: trimmed,
       success: true,
       detectedCommandType: 'ipconfig',
       output: [
-        'Windows IP Configuration (Simulated)',
+        `Windows IP Configuration (${label})`,
         '',
         'Ethernet adapter Lab-TJKT:',
-        `   Physical Address. . . . . . . . . : ${VIRTUAL_HOST.mac}`,
-        `   IPv4 Address. . . . . . . . . . . : ${VIRTUAL_HOST.ip}`,
-        `   Subnet Mask . . . . . . . . . . . : ${VIRTUAL_HOST.mask}`,
-        `   Default Gateway . . . . . . . . . : ${VIRTUAL_HOST.gateway}`,
-        `   DNS Servers . . . . . . . . . . . : ${VIRTUAL_HOST.dns}`,
+        `   Physical Address. . . . . . . . . : ${activeHost.mac}`,
+        `   IPv4 Address. . . . . . . . . . . : ${activeHost.ip}`,
+        `   Subnet Mask . . . . . . . . . . . : ${activeHost.mask}`,
+        `   Default Gateway . . . . . . . . . : ${activeHost.gateway}`,
+        `   DNS Servers . . . . . . . . . . . : ${activeHost.dns}`,
       ],
     };
   }
 
   if (cmd === 'ifconfig' || (cmd === 'ip' && (arg1 === 'addr' || arg1 === 'a'))) {
+    const activeHost = arg2 === '--pc2' || arg1 === '--pc2' ? VIRTUAL_HOSTS['pc-02'] : host;
     return {
       command: trimmed,
       success: true,
       detectedCommandType: cmd === 'ip' ? 'ip_addr' : 'ifconfig',
       output: [
         `eth0: flags=4163<UP,BROADCAST,RUNNING,MULTICAST>  mtu 1500`,
-        `      inet ${VIRTUAL_HOST.ip}/${VIRTUAL_HOST.cidr}  netmask ${VIRTUAL_HOST.mask}  broadcast 10.20.1.255`,
-        `      ether ${VIRTUAL_HOST.mac.toLowerCase()}  txqueuelen 1000  (Ethernet)`,
-        `      gateway ${VIRTUAL_HOST.gateway}  dns ${VIRTUAL_HOST.dns}`,
+        `      inet ${activeHost.ip}/${activeHost.cidr}  netmask ${activeHost.mask}`,
+        `      ether ${activeHost.mac.toLowerCase()}  txqueuelen 1000  (Ethernet)`,
+        `      gateway ${activeHost.gateway}  dns ${activeHost.dns}`,
       ],
     };
   }
@@ -111,39 +136,27 @@ export function executeSimulatedCli(rawCommand: string): CliExecutionResult {
         command: trimmed,
         success: false,
         detectedCommandType: 'ping',
-        output: ['Usage: ping <ip_address | hostname> (contoh: ping 10.20.1.10)'],
+        output: ['Usage: ping <ip_address | hostname>'],
       };
     }
-    const target = KNOWN_HOSTS[arg1.toLowerCase()];
+    const target = KNOWN_TARGETS[arg1.toLowerCase()];
     if (!target) {
       return {
         command: trimmed,
         success: false,
         detectedCommandType: 'ping',
-        output: [`Ping request could not find host ${arg1}. Please check the name or DNS.`],
+        output: [`Ping request could not find host ${arg1}.`],
       };
     }
     if (!target.reachable) {
-      if (arg1.toLowerCase() === 'portal.digitalcity.sch.id') {
-        return {
-          command: trimmed,
-          success: false,
-          detectedCommandType: 'ping',
-          output: [
-            `Ping request could not find host portal.digitalcity.sch.id.`,
-            `[DIAGNOSTIC HINT] DNS server ${VIRTUAL_HOST.dns} tidak merespons query nama domain.`,
-          ],
-        };
-      }
       return {
         command: trimmed,
         success: false,
         detectedCommandType: 'ping',
         output: [
-          `Pinging ${target.ip} with 32 bytes of data:`,
-          `Request timed out.`,
-          `Request timed out.`,
-          `Ping statistics for ${target.ip}: Packets: Sent = 2, Received = 0, Lost = 2 (100% loss)`,
+          target.note
+            ? `Reply from 10.20.1.254: ${target.note}`
+            : `Ping request could not find host ${arg1}. Please check the name and try again.`,
         ],
       };
     }
@@ -170,7 +183,7 @@ export function executeSimulatedCli(rawCommand: string): CliExecutionResult {
         output: [`Usage: ${cmd} <ip_address | hostname>`],
       };
     }
-    const target = KNOWN_HOSTS[arg1.toLowerCase()];
+    const target = KNOWN_TARGETS[arg1.toLowerCase()];
     if (!target) {
       return {
         command: trimmed,
@@ -184,17 +197,17 @@ export function executeSimulatedCli(rawCommand: string): CliExecutionResult {
         command: trimmed,
         success: false,
         detectedCommandType: 'traceroute',
-        output: [`Unable to resolve target system name ${arg1} (DNS timeout on ${VIRTUAL_HOST.dns}).`],
+        output: [`Unable to resolve target system name ${arg1}.`],
       };
     }
     return {
       command: trimmed,
-      success: true,
+      success: target.reachable,
       detectedCommandType: 'traceroute',
       output: [
         `Tracing route to ${arg1} [${target.ip}] over a maximum of 30 hops:`,
         ...target.hops.map((hop, idx) => `  ${idx + 1}    ${(idx + 1) * 2} ms    ${hop}`),
-        'Trace complete.',
+        target.reachable ? 'Trace complete.' : 'Trace terminated: TTL exceeded.',
       ],
     };
   }
@@ -207,7 +220,7 @@ export function executeSimulatedCli(rawCommand: string): CliExecutionResult {
         success: true,
         detectedCommandType: 'nslookup',
         output: [
-          `Server:  backup-dns.digitalcity.sch.id`,
+          `Server:  secondary-dns.digitalcity.sch.id`,
           `Address: ${arg2}`,
           `Name:    ${domain}`,
           `Address: 10.20.1.10`,
@@ -222,8 +235,8 @@ export function executeSimulatedCli(rawCommand: string): CliExecutionResult {
         `DNS request timed out.`,
         `    timeout was 2 seconds.`,
         `Server:  UnKnown`,
-        `Address: ${VIRTUAL_HOST.dns}`,
-        `*** Request to UnKnown timed-out (Layanan DNS pada ${VIRTUAL_HOST.dns}:53 tidak aktif!)`,
+        `Address: ${host.dns}`,
+        `*** Request to ${host.dns} timed-out`,
       ],
     };
   }
@@ -234,12 +247,13 @@ export function executeSimulatedCli(rawCommand: string): CliExecutionResult {
       success: true,
       detectedCommandType: 'netstat',
       output: [
-        'Active Connections (Simulated)',
+        'Active Connections & Listening Ports',
         'Proto  Local Address          Foreign Address        State',
-        `TCP    ${VIRTUAL_HOST.ip}:51422   10.20.1.10:443         ESTABLISHED`,
-        `TCP    ${VIRTUAL_HOST.ip}:22      0.0.0.0:0              LISTENING`,
-        `TCP    10.20.1.1:23           0.0.0.0:0              LISTENING  [ALERT: Telnet Unencrypted!]`,
-        `UDP    10.20.1.53:53          0.0.0.0:*              STOPPED`,
+        `TCP    10.20.1.10:443         0.0.0.0:0              LISTENING`,
+        `TCP    10.20.1.10:22          0.0.0.0:0              LISTENING`,
+        `TCP    10.20.1.1:23           0.0.0.0:0              LISTENING`,
+        `UDP    10.20.1.53:53          0.0.0.0:*              CLOSED/STOPPED`,
+        `UDP    10.20.1.1:67           0.0.0.0:*              POOL_EXHAUSTED`,
       ],
     };
   }
